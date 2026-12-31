@@ -1,7 +1,9 @@
 <resources>
-    <style name="Wasla" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:colorAccent">#0B4F5C</item><item name="android:colorPrimary">#0B4F5C</item>
-        <item name="android:statusBarColor">#0B4F5C</item><item name="android:windowBackground">@android:color/white</item>
-        <item name="android:forceDarkAllowed">false</item>
+    <style name="Wasla" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowNoTitle">true</item><item name="android:windowActionBar">false</item>
+        <item name="android:colorAccent">#0047BB</item><item name="android:windowBackground">@color/cobalt</item>
+        <item name="android:statusBarColor">@color/cobalt</item><item name="android:navigationBarColor">@color/navy</item>
+        <item name="android:windowLightStatusBar">false</item><item name="android:windowLightNavigationBar">false</item>
     </style>
+    <color name="cobalt">#0047BB</color><color name="navy">#0A1F44</color>
 </resources>

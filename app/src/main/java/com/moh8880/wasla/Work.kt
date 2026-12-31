@@ -47,6 +47,15 @@ object Outbox {
     }
     fun remove(meta: File) { data(meta).delete(); meta.delete() }
 
+    fun addText(ctx: Context, text: String, to: String) {
+        // النص القصير بيظهر جاهز للنسخ، والطويل بيتبعت كملف
+        val short = text.length <= 4000
+        val id = UUID.randomUUID().toString()
+        File(dir(ctx), "$id.bin").writeText(text)
+        save(File(dir(ctx), "$id.json"), JSONObject().put("name", "نص.txt").put("type", "text/plain").put("to", to)
+            .put("desc", if (short) text else "").put("kind", if (short) "text" else ""))
+    }
+
     fun add(ctx: Context, uri: Uri, to: String) {
         // تطبيق تاني ممكن يبعت مسار لملفات وصلة الداخلية، فبنقبل content بس ومش من عندنا
         if (uri.scheme != "content" || uri.authority?.startsWith(ctx.packageName) == true) throw IOException("uri")
@@ -66,8 +75,8 @@ object Jobs {
     const val UP = "upload"; const val DOWN = "download"; const val CHECK = "check"
     private val net = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
     fun upload(c: Context) = WorkManager.getInstance(c).enqueueUniqueWork(UP, ExistingWorkPolicy.APPEND_OR_REPLACE, OneTimeWorkRequestBuilder<UploadWorker>().setConstraints(net).build())
-    fun download(c: Context, id: String?) = WorkManager.getInstance(c).enqueueUniqueWork(DOWN, ExistingWorkPolicy.APPEND_OR_REPLACE,
-        OneTimeWorkRequestBuilder<DownloadWorker>().setConstraints(net).setInputData(workDataOf("id" to id)).build())
+    fun download(c: Context, ids: String) = WorkManager.getInstance(c).enqueueUniqueWork(DOWN, ExistingWorkPolicy.APPEND_OR_REPLACE,
+        OneTimeWorkRequestBuilder<DownloadWorker>().setConstraints(net).setInputData(workDataOf("ids" to ids)).build())
     fun check(c: Context) = WorkManager.getInstance(c).enqueueUniquePeriodicWork(CHECK, ExistingPeriodicWorkPolicy.KEEP,
         PeriodicWorkRequestBuilder<CheckWorker>(15, TimeUnit.MINUTES).setConstraints(net).build())
 }
@@ -95,9 +104,9 @@ abstract class Transfer(ctx: Context, p: WorkerParameters, private val noteId: I
         // من الخلفية أندرويد ممكن يرفض، والنقل يكمل عادي من غير إشعار ثابت
         try { setForeground(info(title, "", 0)) } catch (e: CancellationException) { throw e } catch (e: Exception) { }
     }
-    protected fun report(title: String, name: String, pct: Int) {
+    protected fun report(title: String, name: String, pct: Int, id: String = "") {
         if (isStopped) throw IOException("stopped")
-        setProgressAsync(workDataOf("name" to name, "pct" to pct))
+        setProgressAsync(workDataOf("name" to name, "pct" to pct, "id" to id))
         Notes.show(ctx, noteId, Notes.build(ctx, title, name, pct))
     }
     protected fun problem(text: String) = Notes.show(ctx, noteId + 10, Notes.build(ctx, "وصلة", text))
@@ -115,7 +124,7 @@ class UploadWorker(c: Context, p: WorkerParameters) : Transfer(c, p, 1) {
                 report("بيترفع", name, 0)
                 var done = false
                 for (i in 0..1) {
-                    if (!o.has("session")) { o.put("session", drive.startUpload(name, o.getString("type"), bin.length(), o.getString("to"))); Outbox.save(meta, o) }
+                    if (!o.has("session")) { o.put("session", drive.startUpload(name, o.getString("type"), bin.length(), o.getString("to"), o.optString("desc"), o.optString("kind"))); Outbox.save(meta, o) }
                     if (drive.resumeUpload(o.getString("session"), bin) { report("بيترفع", name, it) }) { done = true; break }
                     o.remove("session"); Outbox.save(meta, o)
                 }
@@ -132,17 +141,18 @@ class UploadWorker(c: Context, p: WorkerParameters) : Transfer(c, p, 1) {
 class DownloadWorker(c: Context, p: WorkerParameters) : Transfer(c, p, 2) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         foreground("بينزل")
-        val drive = Drive(ctx); val only = inputData.getString("id")
+        val drive = Drive(ctx); val only = (inputData.getString("ids") ?: "").split(",").filter { it.isNotEmpty() }.toSet()
         val tmp = File(ctx.filesDir, "inbox").apply { mkdirs() }
+        var bad = 0
         try {
-            for (f in drive.incoming().filter { only == null || it.id == only }) {
+            for (f in drive.list().filter { it.from != Drive.ME && (it.to == Drive.ME || it.to == "all") && it.kind != "text" && if (only.isEmpty()) !it.got else it.id in only }) try {
                 val part = File(tmp, f.id.filter { it.isLetterOrDigit() || it == '-' || it == '_' })
-                report("بينزل", f.name, 0)
-                drive.download(f, part) { report("بينزل", f.name, it) }
+                report("بينزل", f.name, 0, f.id)
+                drive.download(f, part) { report("بينزل", f.name, it, f.id) }
                 publish(f, part); part.delete()
                 drive.markGot(f.id)
-            }
-            Result.success()
+            } catch (e: Fatal) { bad++ }
+            if (bad == 0) Result.success() else { problem("$bad ملف ما نزلش. افتح وصلة وجرّب تاني."); Result.failure() }
         } catch (e: CancellationException) { throw e
         } catch (e: NeedLogin) { problem(e.message!!); Result.failure()
         } catch (e: Fatal) { problem(e.message!!); Result.failure()

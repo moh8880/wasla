@@ -19,7 +19,7 @@ import java.net.URLEncoder
 class NeedLogin : Exception("افتح وصلة وادخل بحساب جوجل")
 class Fatal(message: String) : Exception(message)
 
-data class Item(val id: String, val name: String, val size: Long, val dir: String, val from: String, val to: String, val got: Boolean, val gotBy: List<String>)
+data class Item(val id: String, val name: String, val size: Long, val dir: String, val from: String, val to: String, val got: Boolean, val kind: String)
 
 /** كل النداءات هنا بتشتغل على thread خلفي. */
 class Drive(private val ctx: Context) {
@@ -78,23 +78,31 @@ class Drive(private val ctx: Context) {
     private fun HttpURLConnection.json() = JSONObject(inputStream.bufferedReader().use { it.readText() })
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
-    fun list(): List<Item> {
-        val out = ArrayList<Item>()
+    /** نفس شكل بيانات درايف، عشان الشاشة تعرضها زي ما هي. */
+    fun raw(): JSONArray {
+        val out = JSONArray()
         var page = ""
         do {
             val q = enc("trashed=false and appProperties has {key='wasla' and value='1'}")
-            val r = call("$API?q=$q&pageSize=200&orderBy=${enc("createdTime desc")}&fields=${enc("nextPageToken,files(id,name,size,description,appProperties)")}" +
+            val r = call("$API?q=$q&pageSize=200&orderBy=${enc("createdTime desc")}&fields=${enc("nextPageToken,files(id,name,size,createdTime,description,appProperties)")}" +
                 if (page.isEmpty()) "" else "&pageToken=${enc(page)}").json()
             val a = r.getJSONArray("files")
             for (i in 0 until a.length()) {
-                val f = a.getJSONObject(i)
-                val p = f.getJSONObject("appProperties")
-                out += Item(f.getString("id"), f.getString("name"), f.optString("size", "0").toLongOrNull() ?: 0L, f.optString("description"),
-                    p.optString("from"), p.optString("to"), p.optString("got_$ME") == "1", listOf("home", "work").filter { p.optString("got_$it") == "1" })
+                out.put(a.getJSONObject(i))
             }
             page = r.optString("nextPageToken")
         } while (page.isNotEmpty())
         return out
+    }
+
+    fun list(): List<Item> {
+        val a = raw()
+        return (0 until a.length()).map { i ->
+                val f = a.getJSONObject(i)
+                val p = f.getJSONObject("appProperties")
+                Item(f.getString("id"), f.getString("name"), f.optString("size", "0").toLongOrNull() ?: 0L, f.optString("description"),
+                    p.optString("from"), p.optString("to"), p.optString("got_$ME") == "1", p.optString("kind"))
+        }
     }
 
     fun incoming() = list().filter { it.from != ME && (it.to == ME || it.to == "all") && !it.got }
@@ -107,9 +115,9 @@ class Drive(private val ctx: Context) {
         return call("$API?fields=id", "POST", b.toString()).json().getString("id")
     }
 
-    fun startUpload(name: String, type: String, size: Long, to: String): String {
-        val b = JSONObject().put("name", name).put("parents", JSONArray().put(folder()))
-            .put("appProperties", JSONObject().put("wasla", "1").put("from", ME).put("to", to))
+    fun startUpload(name: String, type: String, size: Long, to: String, desc: String, kind: String): String {
+        val b = JSONObject().put("name", name).put("parents", JSONArray().put(folder())).put("description", desc)
+            .put("appProperties", JSONObject().put("wasla", "1").put("from", ME).put("to", to).apply { if (kind.isNotEmpty()) put("kind", kind) })
         val c = call("$UP?uploadType=resumable&fields=id", "POST", b.toString(), mapOf("X-Upload-Content-Type" to type, "X-Upload-Content-Length" to size.toString()))
         return c.getHeaderField("Location") ?: throw IOException("no session")
     }
