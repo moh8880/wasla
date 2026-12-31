@@ -1,6 +1,6 @@
 name: Android APK
 on: { push: { branches: [main] }, workflow_dispatch: {} }
-permissions: { contents: read }
+permissions: { contents: write }
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -10,9 +10,21 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
+      # مفتاح التوقيع محفوظ في Secrets بس، ومش موجود في الكود
+      - name: Prepare signing key
+        env: { SIGNING: "${{ secrets.SIGNING }}" }
+        run: |
+          if [ -z "$SIGNING" ]; then echo "::warning::SIGNING secret is missing, this build is for testing only"; exit 0; fi
+          PASS="${SIGNING%%:*}"; echo "::add-mask::$PASS"
+          printf '%s' "${SIGNING#*:}" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/wasla.p12"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/wasla.p12" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
       - run: gradle :app:assembleRelease --stacktrace
-        env:
-          KEYSTORE_FILE: ${{ github.workspace }}/signing/wasla.p12
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       - uses: actions/upload-artifact@v4
         with: { name: Wasla-apk, path: app/build/outputs/apk/release/*.apk }
+      - name: Publish the APK
+        if: env.KEYSTORE_FILE != ''
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cp app/build/outputs/apk/release/*.apk Wasla.apk
+          gh release create "v1.0.$GITHUB_RUN_NUMBER" Wasla.apk --title "وصلة 1.0.$GITHUB_RUN_NUMBER" --notes "ملف تثبيت الأندرويد"
