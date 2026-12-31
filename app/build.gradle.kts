@@ -12,7 +12,7 @@ android {
             storePassword = System.getenv("KEYSTORE_PASSWORD"); keyAlias = "wasla"; keyPassword = System.getenv("KEYSTORE_PASSWORD")
         }
     }
-    buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("release") } }
+    buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName(if (System.getenv("KEYSTORE_PASSWORD").isNullOrEmpty()) "debug" else "release") } }
     // نفس شاشة الويب بالظبط، متخزنة جوه التطبيق
     sourceSets { getByName("main") { assets.srcDir("../docs") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
