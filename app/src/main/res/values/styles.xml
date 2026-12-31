@@ -1,0 +1,7 @@
+<resources>
+    <style name="Wasla" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#0B4F5C</item><item name="android:colorPrimary">#0B4F5C</item>
+        <item name="android:statusBarColor">#0B4F5C</item><item name="android:windowBackground">@android:color/white</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+</resources>
